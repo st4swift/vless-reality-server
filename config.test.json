@@ -1,0 +1,11 @@
+{
+  "listen": ":8443",
+  "uuids": ["e7f5c106-8594-4913-b6db-8af8d2a98175"],
+  "private_key": "rQfmpid75xlU0H-NPtfOTS55m7QwZdyKaWpnlweDO0s",
+  "dest": "www.microsoft.com:443",
+  "server_names": ["www.microsoft.com"],
+  "short_ids": ["c155b4c06f6ddfc5"],
+  "max_time_diff_ms": 60000,
+  "block_private_ip": true,
+  "debug": true
+}

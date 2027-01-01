@@ -1,6 +1,6 @@
 # Minimal VLESS + REALITY + Vision Server (Go)
 
-**English** | [中文](README.cn.md)
+**English** | [中文](README.cn.md) | **Version:** `2.1.7`
 
 A minimal, auditable, single-port multi-user **VLESS + REALITY + Vision** proxy server written in Go for **Debian 13 (`x86_64` / `arm64`)**. The core implementation is ~800 lines of Go that directly reuses the official `github.com/xtls/reality` package for TLS 1.3 camouflage handshakes and lossless fallback, stripping away routing engines, web panels, and dozens of unused protocols to keep the attack surface minimal while preserving upstream anti-censorship characteristics.
 
@@ -166,6 +166,9 @@ sudo ./deploy.sh --list-users
 sudo /usr/local/bin/vless-server user add  -c /etc/vless-server/config.json -name bob -ip 1.2.3.4
 sudo /usr/local/bin/vless-server user del  -c /etc/vless-server/config.json -name bob
 sudo /usr/local/bin/vless-server user list -c /etc/vless-server/config.json -ip 1.2.3.4
+
+# Show version
+/usr/local/bin/vless-server --version
 
 # Run server foreground
 /usr/local/bin/vless-server -c /etc/vless-server/config.json

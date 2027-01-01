@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -13,9 +14,14 @@ import (
 	"github.com/xtls/reality"
 )
 
+const appVersion = "2.1.7"
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "-V", "--version", "version":
+			fmt.Printf("vless-server %s (VLESS + REALITY + Vision server)\n", appVersion)
+			return
 		case "keygen":
 			if err := runKeygen(); err != nil {
 				log.Fatalf("keygen failed: %v", err)
@@ -66,8 +72,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("listen %s failed: %v", rtCfg.Raw.Listen, err)
 	}
-	log.Printf("VLESS + REALITY + Vision server listening on %s (dest=%s, users=%d, mldsa65=%v)",
-		rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers), rtCfg.RealityConfig.Mldsa65Key != nil)
+	log.Printf("VLESS + REALITY + Vision server v%s listening on %s (dest=%s, users=%d, mldsa65=%v)",
+		appVersion, rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers), rtCfg.RealityConfig.Mldsa65Key != nil)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

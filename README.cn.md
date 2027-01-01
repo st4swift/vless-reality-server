@@ -1,6 +1,6 @@
 # Minimal VLESS + REALITY + Vision Server (Go)
 
-[English](README.md) | **中文**
+[English](README.md) | **中文** | **版本：** `2.1.7`
 
 面向 **Debian 13 (`x86_64` / `arm64`)** 的极简、可逐行审计、单端口多用户代理服务端。核心业务代码仅约 800 行 Go，直接复用官方 `github.com/xtls/reality` 实现 TLS 1.3 伪装握手与无损回落，剥离了路由引擎、控制面板与几十种冗余协议，在极小攻击面与原厂抗审查能力之间取得平衡。
 
@@ -166,6 +166,9 @@ sudo ./deploy.sh --list-users
 sudo /usr/local/bin/vless-server user add  -c /etc/vless-server/config.json -name bob -ip 1.2.3.4
 sudo /usr/local/bin/vless-server user del  -c /etc/vless-server/config.json -name bob
 sudo /usr/local/bin/vless-server user list -c /etc/vless-server/config.json -ip 1.2.3.4
+
+# 查看版本号
+/usr/local/bin/vless-server --version
 
 # 启动服务端
 /usr/local/bin/vless-server -c /etc/vless-server/config.json

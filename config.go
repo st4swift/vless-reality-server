@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,7 @@ type Config struct {
 	Users          []UserConfig `json:"users,omitempty"`
 	UUIDs          []string     `json:"uuids,omitempty"` // legacy single-list compatibility
 	PrivateKey     string       `json:"private_key"`
+	MLDSA65Seed    string       `json:"mldsa65_seed,omitempty"`
 	Dest           string       `json:"dest"`
 	ServerNames    []string     `json:"server_names"`
 	ShortIDs       []string     `json:"short_ids"`
@@ -161,6 +163,18 @@ func LoadConfig(path string) (*RuntimeConfig, error) {
 		return nil, fmt.Errorf("create x25519 private key: %w", err)
 	}
 
+	var mldsaKey *mldsa.PrivateKey
+	if strings.TrimSpace(cfg.MLDSA65Seed) != "" {
+		seedBytes, err := decodeBase64Key(cfg.MLDSA65Seed)
+		if err != nil {
+			return nil, fmt.Errorf("invalid mldsa65_seed: %w", err)
+		}
+		mldsaKey, err = mldsa.NewPrivateKey(mldsa.MLDSA65(), seedBytes)
+		if err != nil {
+			return nil, fmt.Errorf("create mldsa65 private key: %w", err)
+		}
+	}
+
 	serverNames := make(map[string]bool, len(cfg.ServerNames))
 	for _, sn := range cfg.ServerNames {
 		sn = strings.TrimSpace(sn)
@@ -181,6 +195,7 @@ func LoadConfig(path string) (*RuntimeConfig, error) {
 		Dest:                   cfg.Dest,
 		ServerNames:            serverNames,
 		PrivateKey:             privKey,
+		Mldsa65Key:             mldsaKey,
 		MaxTimeDiff:            time.Duration(cfg.MaxTimeDiffMs) * time.Millisecond,
 		ShortIds:               shortIDs,
 		NextProtos:             nil,

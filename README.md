@@ -20,7 +20,7 @@ A minimal, auditable, single-port multi-user **VLESS + REALITY + Vision** proxy 
 
 ## Key Features
 
-- **Upstream REALITY Fingerprint & Post-Quantum Key Exchange**: Directly calls `github.com/xtls/reality` with hybrid post-quantum `X25519MLKEM768` support and automatic post-handshake record length probing (`DetectPostHandshakeRecordsLens`). Unauthenticated or active-probe connections are transparently forwarded byte-for-byte to the real camouflage destination.
+- **Upstream REALITY Fingerprint & Post-Quantum Security**: Directly calls `github.com/xtls/reality` with hybrid post-quantum `X25519MLKEM768` key exchange, optional **FIPS 204 ML-DSA-65** certificate signing (using Go 1.27+ stdlib `crypto/mldsa`, zero extra dependencies), and automatic post-handshake record length probing (`DetectPostHandshakeRecordsLens`). Unauthenticated or active-probe connections are transparently forwarded byte-for-byte to the real camouflage destination.
 - **Full `xtls-rprx-vision` Zero-Copy Relay**: Implements inner TLS 1.3 sniffing, randomized padding, and `direct` mode switching. Drains internal `input` and `rawInput` buffers from `reality.Conn` safely across both Go 1.24–1.26 value fields and Go 1.27+ pointer fields before handing off to raw `*net.TCPConn` (`splice(2)` zero-copy on Linux), and closes only the underlying socket on exit so no outer TLS `close_notify` leaks into the inner stream.
 - **Single-Port Multi-User with Per-User ShortID Binding**: Supports multiple named users on a single TCP 443 port, each with an independent UUID and optional dedicated `short_id` enforced on connection; includes built-in `user add / del / list` CLI subcommands for atomic JSON updates.
 - **Native IPv4 / IPv6 Dual-Stack**: Listening on `:443` binds dual-stack `[::]:443` on Linux, accepting both IPv4 and IPv6 clients, with dual-stack outbound dialing for TCP and standard VLESS UDP frames.
@@ -36,7 +36,7 @@ vless-reality-server/
 ├── vless.go              # VLESS v0 header & zero-dep Protobuf Addons parser, anti-SSRF dialer, TCP/UDP relay
 ├── vision.go             # xtls-rprx-vision padding state machine, inner TLS 1.3 sniffer, direct splice switch
 ├── users.go              # Built-in multi-user CLI (user add / del / list) & vless:// URI generator
-├── keygen.go             # Built-in key utility (keygen for UUID/X25519/ShortID, pubkey derivation)
+├── keygen.go             # Built-in key utility (keygen for UUID/X25519/ShortID/ML-DSA-65, pubkey/mldsa65 derivation)
 ├── go.mod / go.sum       # Go module definition & official reality dependency checksums
 ├── config.example.json   # Multi-user configuration template
 ├── vless-server.service  # Hardened Debian 13 systemd unit (dedicated vless user + syscall sandbox)
@@ -153,11 +153,14 @@ sudo ./deploy.sh --list-users
 ### Direct `vless-server` CLI Subcommands
 
 ```bash
-# Generate a fresh UUIDv4, X25519 keypair, and 8-byte ShortID
+# Generate a fresh UUIDv4, X25519 keypair, 8-byte ShortID, and ML-DSA-65 seed/verify keypair
 /usr/local/bin/vless-server keygen
 
 # Derive the Base64URL X25519 public key (pbk) from a private key
 /usr/local/bin/vless-server pubkey "<PRIVATE_KEY>"
+
+# Generate a new ML-DSA-65 seed/verify pair, or derive mldsa65_verify (pqv) from an existing seed
+/usr/local/bin/vless-server mldsa65 ["<MLDSA65_SEED>"]
 
 # Manage users directly in config.json (restart vless-server afterward)
 sudo /usr/local/bin/vless-server user add  -c /etc/vless-server/config.json -name bob -ip 1.2.3.4
@@ -188,6 +191,7 @@ Default production path: `/etc/vless-server/config.json` (mode `0640`, owner `ro
     }
   ],
   "private_key": "BASE64URL_X25519_PRIVATE_KEY",
+  "mldsa65_seed": "",
   "dest": "www.microsoft.com:443",
   "server_names": [
     "www.microsoft.com"
@@ -205,6 +209,7 @@ Default production path: `/etc/vless-server/config.json` (mode `0640`, owner `ro
 | `users` | Yes* | — | Named multi-user list (`name`, `uuid`, and optional dedicated `short_id` bound strictly to that user) |
 | `uuids` | No* | — | Legacy flat UUID string array kept for backward compatibility (at least one of `users` or `uuids` is required) |
 | `private_key` | Yes | — | Server X25519 private key (32-byte Base64URL from `vless-server keygen`) |
+| `mldsa65_seed` | No | `""` | Optional 32-byte Base64URL ML-DSA-65 seed (from `vless-server mldsa65`) enabling FIPS 204 post-quantum REALITY certificate signing; leave empty to disable |
 | `dest` | Yes | — | Camouflage target in `host:443` format |
 | `server_names` | Yes | — | Allowed client SNIs (must be valid on `dest`'s certificate) |
 | `short_ids` | No | `[]` | Additional global allowed ShortIDs (even hex length, max 16 chars); can be empty when using `users[].short_id` |
@@ -229,6 +234,7 @@ Compatible with Shadowrocket, Mihomo (Clash Verge Rev / FlClash), sing-box, Xray
 | uTLS Fingerprint (`fp`) | `chrome` (or `safari` / `firefox`) |
 | Public Key (`pbk` / `password`) | X25519 public key derived from `private_key` |
 | ShortID (`sid`) | User's `short_id` |
+| ML-DSA-65 Verify (`pqv`, optional) | `mldsa65_verify` derived from `mldsa65_seed` (auto-included in `user list` URIs when enabled) |
 
 ### IPv6 Notes
 

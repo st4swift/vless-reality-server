@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -57,10 +58,29 @@ func formatHostForURI(host string) string {
 	return host
 }
 
-func buildVLESSURI(uuid, host, port, sni, pbk, sid, tag string) string {
+func deriveMLDSA65Verify(seedB64 string) (string, error) {
+	if strings.TrimSpace(seedB64) == "" {
+		return "", nil
+	}
+	seedBytes, err := decodeBase64Key(seedB64)
+	if err != nil {
+		return "", err
+	}
+	sk, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seedBytes)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(sk.PublicKey().Bytes()), nil
+}
+
+func buildVLESSURI(uuid, host, port, sni, pbk, sid, pqv, tag string) string {
+	pqvParam := ""
+	if pqv != "" {
+		pqvParam = "&pqv=" + pqv
+	}
 	return fmt.Sprintf(
-		"vless://%s@%s:%s?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s",
-		uuid, formatHostForURI(host), port, sni, pbk, sid, url.PathEscape(tag),
+		"vless://%s@%s:%s?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s%s&type=tcp#%s",
+		uuid, formatHostForURI(host), port, sni, pbk, sid, pqvParam, url.PathEscape(tag),
 	)
 }
 
@@ -84,6 +104,10 @@ func runUserCLI(args []string) error {
 		return err
 	}
 	pbk, err := derivePubkey(cfg.PrivateKey)
+	if err != nil {
+		return err
+	}
+	pqv, err := deriveMLDSA65Verify(cfg.MLDSA65Seed)
 	if err != nil {
 		return err
 	}
@@ -127,7 +151,7 @@ func runUserCLI(args []string) error {
 		fmt.Printf("Added user %q\n", uname)
 		fmt.Printf("  UUID    : %s\n", uuidStr)
 		fmt.Printf("  ShortID : %s\n", sidStr)
-		fmt.Printf("  URI     : %s\n", buildVLESSURI(uuidStr, *host, port, sni, pbk, sidStr, uname))
+		fmt.Printf("  URI     : %s\n", buildVLESSURI(uuidStr, *host, port, sni, pbk, sidStr, pqv, uname))
 		return nil
 
 	case "del":
@@ -158,7 +182,7 @@ func runUserCLI(args []string) error {
 		return nil
 
 	case "list":
-		fmt.Printf("Server: %s:%s | SNI: %s | PublicKey: %s\n", *host, port, sni, pbk)
+		fmt.Printf("Server: %s:%s | SNI: %s | PublicKey: %s | ML-DSA-65: %v\n", *host, port, sni, pbk, pqv != "")
 		if len(cfg.Users) == 0 && len(cfg.UUIDs) == 0 {
 			fmt.Println("(no users configured)")
 			return nil
@@ -171,12 +195,12 @@ func runUserCLI(args []string) error {
 			fmt.Printf("\n[%d] %s\n", i+1, u.Name)
 			fmt.Printf("    UUID    : %s\n", u.UUID)
 			fmt.Printf("    ShortID : %s\n", sid)
-			fmt.Printf("    URI     : %s\n", buildVLESSURI(u.UUID, *host, port, sni, pbk, sid, u.Name))
+			fmt.Printf("    URI     : %s\n", buildVLESSURI(u.UUID, *host, port, sni, pbk, sid, pqv, u.Name))
 		}
 		for i, uid := range cfg.UUIDs {
 			tag := fmt.Sprintf("legacy-%d", i+1)
 			fmt.Printf("\n[legacy-%d] %s\n", i+1, uid)
-			fmt.Printf("    URI     : %s\n", buildVLESSURI(uid, *host, port, sni, pbk, defaultSID, tag))
+			fmt.Printf("    URI     : %s\n", buildVLESSURI(uid, *host, port, sni, pbk, defaultSID, pqv, tag))
 		}
 		return nil
 

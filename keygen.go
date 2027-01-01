@@ -2,13 +2,14 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 )
 
-// runKeygen generates a fresh UUIDv4, X25519 REALITY keypair, and 8-byte ShortID.
+// runKeygen generates a fresh UUIDv4, X25519 REALITY keypair, ML-DSA-65 keypair (FIPS 204), and 8-byte ShortID.
 func runKeygen() error {
 	var u [16]byte
 	if _, err := rand.Read(u[:]); err != nil {
@@ -27,6 +28,13 @@ func runKeygen() error {
 	privB64 := base64.RawURLEncoding.EncodeToString(priv.Bytes())
 	pubB64 := base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
 
+	mldsaPriv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return err
+	}
+	mldsaSeedB64 := base64.RawURLEncoding.EncodeToString(mldsaPriv.Bytes())
+	mldsaVerifyB64 := base64.RawURLEncoding.EncodeToString(mldsaPriv.PublicKey().Bytes())
+
 	var sid [8]byte
 	if _, err := rand.Read(sid[:]); err != nil {
 		return err
@@ -34,14 +42,37 @@ func runKeygen() error {
 	sidHex := hex.EncodeToString(sid[:])
 
 	fmt.Println("=== VLESS + REALITY + Vision Key Material ===")
-	fmt.Printf("UUID        : %s\n", uuidStr)
-	fmt.Printf("PrivateKey  : %s   (fill into server config.json)\n", privB64)
-	fmt.Printf("PublicKey   : %s   (fill into client pbk / password)\n", pubB64)
-	fmt.Printf("ShortID     : %s\n", sidHex)
+	fmt.Printf("UUID          : %s\n", uuidStr)
+	fmt.Printf("PrivateKey    : %s   (server config.json: private_key)\n", privB64)
+	fmt.Printf("PublicKey     : %s   (client: pbk / public_key)\n", pubB64)
+	fmt.Printf("ShortID       : %s\n", sidHex)
+	fmt.Printf("MLDSA65Seed   : %s   (optional, server config.json: mldsa65_seed)\n", mldsaSeedB64)
+	fmt.Printf("MLDSA65Verify : %s   (optional, client: pqv / mldsa65_verify)\n", mldsaVerifyB64)
 	fmt.Println()
-	fmt.Println("Example VLESS URI (replace YOUR_VPS_IP and SNI):")
-	fmt.Printf("vless://%s@YOUR_VPS_IP:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=%s&sid=%s&type=tcp#Debian13-REALITY\n",
-		uuidStr, pubB64, sidHex)
+	fmt.Println("Example VLESS URI (with ML-DSA-65 pqv; replace YOUR_VPS_IP and SNI):")
+	fmt.Printf("vless://%s@YOUR_VPS_IP:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=%s&sid=%s&pqv=%s&type=tcp#Debian13-REALITY\n",
+		uuidStr, pubB64, sidHex, mldsaVerifyB64)
+	return nil
+}
+
+// runMLDSA65 generates a new ML-DSA-65 seed + verify keypair, or derives verify key from an existing seed.
+func runMLDSA65(existingSeed string) error {
+	var sk *mldsa.PrivateKey
+	var err error
+	if existingSeed != "" {
+		seedBytes, decErr := decodeBase64Key(existingSeed)
+		if decErr != nil {
+			return decErr
+		}
+		sk, err = mldsa.NewPrivateKey(mldsa.MLDSA65(), seedBytes)
+	} else {
+		sk, err = mldsa.GenerateKey(mldsa.MLDSA65())
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("MLDSA65Seed   : %s\n", base64.RawURLEncoding.EncodeToString(sk.Bytes()))
+	fmt.Printf("MLDSA65Verify : %s\n", base64.RawURLEncoding.EncodeToString(sk.PublicKey().Bytes()))
 	return nil
 }
 

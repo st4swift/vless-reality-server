@@ -29,6 +29,15 @@ func main() {
 				log.Fatalf("pubkey failed: %v", err)
 			}
 			return
+		case "mldsa65":
+			seed := ""
+			if len(os.Args) >= 3 {
+				seed = os.Args[2]
+			}
+			if err := runMLDSA65(seed); err != nil {
+				log.Fatalf("mldsa65 failed: %v", err)
+			}
+			return
 		case "user":
 			if err := runUserCLI(os.Args[2:]); err != nil {
 				log.Fatalf("user command failed: %v", err)
@@ -57,8 +66,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("listen %s failed: %v", rtCfg.Raw.Listen, err)
 	}
-	log.Printf("VLESS + REALITY + Vision server listening on %s (dest=%s, users=%d)",
-		rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers))
+	log.Printf("VLESS + REALITY + Vision server listening on %s (dest=%s, users=%d, mldsa65=%v)",
+		rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers), rtCfg.RealityConfig.Mldsa65Key != nil)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

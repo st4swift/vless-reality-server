@@ -13,6 +13,7 @@
     }
   ],
   "private_key": "REPLACE_WITH_PRIVATE_KEY_FROM_KEYGEN",
+  "mldsa65_seed": "",
   "dest": "www.microsoft.com:443",
   "server_names": [
     "www.microsoft.com"

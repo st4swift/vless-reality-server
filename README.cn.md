@@ -20,7 +20,7 @@
 
 ## 核心特性
 
-- **100% 原厂 REALITY 指纹与抗量子握手**：直接调用官方 `github.com/xtls/reality`，支持 `X25519MLKEM768` 混合抗量子密钥交换、启动自动探测伪装站 `postHandshakeRecord` 长度；未授权连接或主动探测流量零痕迹无损转发至伪装站。
+- **100% 原厂 REALITY 指纹与抗量子安全**：直接调用官方 `github.com/xtls/reality`，支持 `X25519MLKEM768` 混合抗量子密钥交换、可选 **FIPS 204 ML-DSA-65** 后量子证书签名（基于 Go 1.27+ 标准库 `crypto/mldsa`，零新增第三方依赖）及启动自动探测伪装站 `postHandshakeRecord` 长度；未授权连接或主动探测流量零痕迹无损转发至伪装站。
 - **完整 `xtls-rprx-vision` 零拷贝转发**：实现内层 TLS 1.3 自动嗅探、随机 Padding 与 `direct` 模式切换；切换前自动排空 `reality.Conn` 内部 `input` / `rawInput` 缓冲（同时兼容 Go 1.24–1.26 值字段与 Go 1.27+ 指针字段），切入后由两个原始 `*net.TCPConn` 触发 Linux 内核 `splice(2)` 零拷贝，退出时仅关闭底层连接避免外层 `close_notify` 污染内层流。
 - **单端口多用户与独立 ShortID 强绑定**：支持在单个 443 端口下配置多个具名用户，每个用户拥有独立 UUID 与可选专属 `short_id`，连接时强制校验绑定关系；内置 `user add / del / list` 子命令原子读写 JSON。
 - **原生 IPv4 / IPv6 双栈**：监听 `:443` 在 Linux 下自动双栈监听 `[::]:443`，出站同时支持 IPv4、IPv6 与域名双栈解析，支持 TCP 与标准 VLESS UDP 转发。
@@ -36,7 +36,7 @@ vless-reality-server/
 ├── vless.go              # VLESS v0 协议头与 Protobuf Addons 解析、防 SSRF 拨号、TCP/UDP 转发
 ├── vision.go             # xtls-rprx-vision Padding 状态机、内层 TLS 1.3 探测与 direct 零拷贝切换
 ├── users.go              # 内置多用户管理 CLI（user add / del / list）与 vless:// 链接生成
-├── keygen.go             # 内置密钥工具（keygen 生成 UUID/X25519/ShortID、pubkey 导出公钥）
+├── keygen.go             # 内置密钥工具（keygen 生成 UUID/X25519/ShortID/ML-DSA-65、pubkey/mldsa65 导出公钥）
 ├── go.mod / go.sum       # Go 模块与官方 reality 依赖锁文件
 ├── config.example.json   # 单端口多用户配置模板
 ├── vless-server.service  # Debian 13 专用低权限用户 + 强沙箱 systemd 服务单元
@@ -153,11 +153,14 @@ sudo ./deploy.sh --list-users
 ### 直接调用 `vless-server` 内置子命令
 
 ```bash
-# 生成一组全新的 UUIDv4、X25519 公私钥与 ShortID
+# 生成一组全新的 UUIDv4、X25519 公私钥、ShortID 与 ML-DSA-65 密钥对
 /usr/local/bin/vless-server keygen
 
 # 由 X25519 私钥推导对应的客户端公钥 (pbk)
 /usr/local/bin/vless-server pubkey "<PRIVATE_KEY>"
+
+# 生成新的 ML-DSA-65 种子与验签公钥，或由已有种子推导 mldsa65_verify (pqv)
+/usr/local/bin/vless-server mldsa65 ["<MLDSA65_SEED>"]
 
 # 直接操作配置文件中的用户列表（修改后需执行 systemctl restart vless-server）
 sudo /usr/local/bin/vless-server user add  -c /etc/vless-server/config.json -name bob -ip 1.2.3.4
@@ -188,6 +191,7 @@ sudo /usr/local/bin/vless-server user list -c /etc/vless-server/config.json -ip 
     }
   ],
   "private_key": "BASE64URL_X25519_PRIVATE_KEY",
+  "mldsa65_seed": "",
   "dest": "www.microsoft.com:443",
   "server_names": [
     "www.microsoft.com"
@@ -205,6 +209,7 @@ sudo /usr/local/bin/vless-server user list -c /etc/vless-server/config.json -ip 
 | `users` | 是* | — | 具名多用户列表。每个用户含 `name`、`uuid` 和可选专属 `short_id`（会自动合并到 REALITY 允许集合，且强绑定该用户） |
 | `uuids` | 否* | — | 旧版纯 UUID 字符串数组，保留向后兼容（`users` 与 `uuids` 至少配置其一） |
 | `private_key` | 是 | — | 服务端 X25519 私钥（32 字节 Base64URL，由 `vless-server keygen` 生成） |
+| `mldsa65_seed` | 否 | `""` | 可选 32 字节 Base64URL ML-DSA-65 种子（由 `vless-server mldsa65` 生成），启用 FIPS 204 后量子 REALITY 证书签名；留空保持向后兼容 |
 | `dest` | 是 | — | REALITY 伪装目标地址，格式为 `域名:443` |
 | `server_names` | 是 | — | 客户端握手允许使用的 SNI 列表（必须被 `dest` 证书覆盖） |
 | `short_ids` | 否 | `[]` | 全局额外允许的 ShortID 列表（每个为 0–16 位偶数长度十六进制）；使用 `users[].short_id` 时可留空 |
@@ -229,6 +234,7 @@ sudo /usr/local/bin/vless-server user list -c /etc/vless-server/config.json -ip 
 | uTLS 指纹 (`fp`) | `chrome`（或 `safari` / `firefox`） |
 | 公钥 (`pbk` / `password`) | 由服务端 `private_key` 导出的 X25519 公钥 |
 | ShortID (`sid`) | 该用户对应的 `short_id` |
+| ML-DSA-65 验签公钥 (`pqv`，可选) | 由 `mldsa65_seed` 导出的 `mldsa65_verify`（启用后 `user list` 链接会自动附带 `&pqv=...`） |
 
 ### IPv6 使用说明
 

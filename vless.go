@@ -185,29 +185,87 @@ func parseAddonsFlow(b []byte) string {
 	return ""
 }
 
-func resolveAndCheckHost(ctx context.Context, host string, blockPrivate bool) (string, error) {
+func resolveAndCheckHosts(ctx context.Context, host string, blockPrivate bool, strategy string) ([]string, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
 		if blockPrivate && isPrivateAddr(ip) {
-			return "", fmt.Errorf("blocked private destination ip: %s", ip)
+			return nil, fmt.Errorf("blocked private destination ip: %s", ip)
 		}
-		return ip.String(), nil
+		return []string{ip.String()}, nil
 	}
 
 	resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupNetIP(resolveCtx, "ip", host)
+	lookupNet := "ip"
+	if strategy == "ipv4_only" {
+		lookupNet = "ip4"
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(resolveCtx, lookupNet, host)
 	if err != nil || len(ips) == 0 {
-		return "", fmt.Errorf("resolve %s failed: %w", host, err)
+		return nil, fmt.Errorf("resolve %s failed: %w", host, err)
 	}
 
+	seen := make(map[netip.Addr]struct{}, len(ips))
+	var v4, v6, ordered []string
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if blockPrivate && isPrivateAddr(ip) {
 			continue
 		}
-		return ip.String(), nil
+		if _, dup := seen[ip]; dup {
+			continue
+		}
+		seen[ip] = struct{}{}
+		s := ip.String()
+		ordered = append(ordered, s)
+		if ip.Is4() {
+			v4 = append(v4, s)
+		} else {
+			v6 = append(v6, s)
+		}
 	}
-	return "", fmt.Errorf("all resolved IPs for %s are private/blocked", host)
+
+	var result []string
+	switch strategy {
+	case "ipv4_only":
+		result = v4
+	case "prefer_ipv6":
+		result = append(v6, v4...)
+	case "as_is":
+		result = ordered
+	default: // prefer_ipv4
+		result = append(v4, v6...)
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("all resolved IPs for %s are private/blocked or filtered by %s", host, strategy)
+	}
+	return result, nil
+}
+
+func dialTargetWithFallback(ctx context.Context, network string, ips []string, port uint16, timeout time.Duration) (net.Conn, string, error) {
+	const maxAttempts = 4
+	limit := len(ips)
+	if limit > maxAttempts {
+		limit = maxAttempts
+	}
+	portStr := strconv.Itoa(int(port))
+	dialer := &net.Dialer{
+		Timeout:   timeout,
+		KeepAlive: 30 * time.Second,
+	}
+	var lastErr error
+	for i := 0; i < limit; i++ {
+		addr := net.JoinHostPort(ips[i], portStr)
+		c, err := dialer.DialContext(ctx, network, addr)
+		if err == nil {
+			return c, addr, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, "", lastErr
 }
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
@@ -224,19 +282,14 @@ func isPrivateAddr(ip netip.Addr) bool {
 }
 
 func handleVLESSTCP(ctx context.Context, realityConn *reality.Conn, rawConn net.Conn, req *vlessRequest, cfg *RuntimeConfig) error {
-	resolvedIP, err := resolveAndCheckHost(ctx, req.Host, cfg.BlockPrivateIP)
+	ips, err := resolveAndCheckHosts(ctx, req.Host, cfg.BlockPrivateIP, cfg.DomainStrategy)
 	if err != nil {
 		return err
 	}
-	targetAddr := net.JoinHostPort(resolvedIP, strconv.Itoa(int(req.Port)))
 
-	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	targetConn, err := dialer.DialContext(ctx, "tcp", targetAddr)
+	targetConn, _, err := dialTargetWithFallback(ctx, "tcp", ips, req.Port, 8*time.Second)
 	if err != nil {
-		return fmt.Errorf("dial tcp %s (%s): %w", req.Host, targetAddr, err)
+		return fmt.Errorf("dial tcp %s: %w", req.Host, err)
 	}
 	defer targetConn.Close()
 
@@ -282,16 +335,14 @@ func relayPlainBidirectional(a, b net.Conn) error {
 }
 
 func handleVLESSUDP(ctx context.Context, realityConn *reality.Conn, req *vlessRequest, cfg *RuntimeConfig) error {
-	resolvedIP, err := resolveAndCheckHost(ctx, req.Host, cfg.BlockPrivateIP)
+	ips, err := resolveAndCheckHosts(ctx, req.Host, cfg.BlockPrivateIP, cfg.DomainStrategy)
 	if err != nil {
 		return err
 	}
-	targetAddr := net.JoinHostPort(resolvedIP, strconv.Itoa(int(req.Port)))
 
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	udpConn, err := dialer.DialContext(ctx, "udp", targetAddr)
+	udpConn, _, err := dialTargetWithFallback(ctx, "udp", ips, req.Port, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("dial udp %s: %w", targetAddr, err)
+		return fmt.Errorf("dial udp %s: %w", req.Host, err)
 	}
 	defer udpConn.Close()
 

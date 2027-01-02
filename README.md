@@ -1,6 +1,6 @@
 # Minimal VLESS + REALITY + Vision Server (Go)
 
-**English** | [中文](README.cn.md) | **Version:** `2.1.7`
+**English** | [中文](README.cn.md) | **Version:** `2.2.7`
 
 A minimal, auditable, single-port multi-user **VLESS + REALITY + Vision** proxy server written in Go for **Debian 13 (`x86_64` / `arm64`)**. The core implementation is ~800 lines of Go that directly reuses the official `github.com/xtls/reality` package for TLS 1.3 camouflage handshakes and lossless fallback, stripping away routing engines, web panels, and dozens of unused protocols to keep the attack surface minimal while preserving upstream anti-censorship characteristics.
 

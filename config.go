@@ -33,6 +33,7 @@ type Config struct {
 	ShortIDs       []string     `json:"short_ids"`
 	MaxTimeDiffMs  int64        `json:"max_time_diff_ms"`
 	BlockPrivateIP bool         `json:"block_private_ip"`
+	DomainStrategy string       `json:"domain_strategy,omitempty"`
 	Debug          bool         `json:"debug"`
 }
 
@@ -48,6 +49,7 @@ type RuntimeConfig struct {
 	AllowedUsers   map[[16]byte]RuntimeUser
 	RealityConfig  *reality.Config
 	BlockPrivateIP bool
+	DomainStrategy string
 	Debug          bool
 }
 
@@ -60,6 +62,7 @@ func ReadConfigFile(path string) (*Config, error) {
 		Listen:         ":443",
 		MaxTimeDiffMs:  60000,
 		BlockPrivateIP: true,
+		DomainStrategy: "prefer_ipv4",
 	}
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config JSON: %w", err)
@@ -202,11 +205,22 @@ func LoadConfig(path string) (*RuntimeConfig, error) {
 		SessionTicketsDisabled: true,
 	}
 
+	domainStrategy := strings.ToLower(strings.TrimSpace(cfg.DomainStrategy))
+	if domainStrategy == "" {
+		domainStrategy = "prefer_ipv4"
+	}
+	switch domainStrategy {
+	case "prefer_ipv4", "ipv4_only", "prefer_ipv6", "as_is":
+	default:
+		return nil, fmt.Errorf("config: invalid domain_strategy %q (expected prefer_ipv4, ipv4_only, prefer_ipv6, or as_is)", cfg.DomainStrategy)
+	}
+
 	return &RuntimeConfig{
 		Raw:            *cfg,
 		AllowedUsers:   allowedUsers,
 		RealityConfig:  realityCfg,
 		BlockPrivateIP: cfg.BlockPrivateIP,
+		DomainStrategy: domainStrategy,
 		Debug:          cfg.Debug,
 	}, nil
 }

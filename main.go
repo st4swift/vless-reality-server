@@ -14,7 +14,7 @@ import (
 	"github.com/xtls/reality"
 )
 
-const appVersion = "2.1.7"
+const appVersion = "2.2.7"
 
 func main() {
 	if len(os.Args) > 1 {
@@ -72,8 +72,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("listen %s failed: %v", rtCfg.Raw.Listen, err)
 	}
-	log.Printf("VLESS + REALITY + Vision server v%s listening on %s (dest=%s, users=%d, mldsa65=%v)",
-		appVersion, rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers), rtCfg.RealityConfig.Mldsa65Key != nil)
+	log.Printf("VLESS + REALITY + Vision server v%s listening on %s (dest=%s, users=%d, mldsa65=%v, dns=%s)",
+		appVersion, rtCfg.Raw.Listen, rtCfg.Raw.Dest, len(rtCfg.AllowedUsers), rtCfg.RealityConfig.Mldsa65Key != nil, rtCfg.DomainStrategy)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

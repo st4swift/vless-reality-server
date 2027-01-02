@@ -21,5 +21,6 @@
   "short_ids": [],
   "max_time_diff_ms": 60000,
   "block_private_ip": true,
+  "domain_strategy": "prefer_ipv4",
   "debug": false
 }
